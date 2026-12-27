@@ -51,11 +51,11 @@ uint64_t place_native(const Pack& pack, uint64_t free, uint64_t need, uint64_t b
     return pinned;
 }
 
-uint64_t place_embedding(const Pack& pack, uint64_t free, uint64_t need, std::optional<uint64_t> pinnable, uint64_t& weights) {
+uint64_t place_embedding(const Pack& pack, uint64_t free, uint64_t need, uint64_t budget, uint64_t& weights) {
     if (pack.geo.native || pack.mx8 || free == 0) return 0;
     if (weights + need + 128 * kMiB <= free) return 0;
     const TensorRef* t = pack.find("token_embd.weight");
-    if (!t || t->type != kTypeNvfp4Planes || (pinnable && *pinnable < t->bytes)) return 0;
+    if (!t || t->type != kTypeNvfp4Planes || budget < t->bytes) return 0;
     const uint64_t on_card = core::cuda_malloc_bytes(t->bytes);
     if (weights < on_card) return 0;
     weights -= on_card;
@@ -81,6 +81,12 @@ uint64_t card_weights(const Pack& pack, int64_t want, bool drafter) {
     if (drafter) weights += drafter_card_bytes(pack);
     weights += core::cuda_malloc_bytes((uint64_t) rope_lo_floats(g.hd) * 4) + core::cuda_malloc_bytes((uint64_t) rope_hi_floats(g.hd, want) * 4);
     return weights;
+}
+
+uint64_t MuseGlimmerModel::host_embedding_bytes() const {
+    for (const auto& c : mapped_copies_)
+        if (c.mat == &embd_ && embd_.w == c.host) return c.bytes;   // attach() may have put a GGUF pack's back on the card
+    return 0;
 }
 
 }  // namespace basalt::models::museglimmer

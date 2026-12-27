@@ -20,7 +20,6 @@
 #include <algorithm>
 #include <cstdint>
 #include <memory>
-#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -100,9 +99,10 @@ uint64_t card_weights(const Pack& pack, int64_t want, bool drafter);
 uint64_t place_native(const Pack& pack, uint64_t free, uint64_t need, uint64_t budget, uint64_t& weights,
                       std::set<std::string>* mapped);
 /// Whether token_embd goes to mapped page-locked RAM: the card is short of `weights` + `need` (and a margin for what the
-/// driver takes), and `pinnable` (nullopt: unknown) holds it. A row is read a token, so it costs next to nothing there.
+/// driver takes), and `budget` (platform::ram_budget: no limit where the OS gives no reading) holds it. A row is read a
+/// token, so it costs next to nothing there.
 /// Returns its bytes and takes them from `weights`; 0 leaves it on the card.
-uint64_t place_embedding(const Pack& pack, uint64_t free, uint64_t need, std::optional<uint64_t> pinnable, uint64_t& weights);
+uint64_t place_embedding(const Pack& pack, uint64_t free, uint64_t need, uint64_t budget, uint64_t& weights);
 
 /// The dry run of a start (memory_plan.hpp), from the pack's tensor table.
 void plan_memory(const model::MemoryAsk& ask, model::MemoryPlan& p);
@@ -142,7 +142,7 @@ public:
     /// Each layer's projection bytes on the card (the server's weight map).
     const std::vector<uint64_t>& layer_bytes() const { return layer_bytes_; }
     uint64_t weight_bytes() const { return weight_bytes_; }   ///< the card's weight bytes (the load log's figure)
-    uint64_t host_embedding_bytes() const { return host_embedding_bytes_; }   ///< token_embd's bytes in mapped RAM (0: on the card)
+    uint64_t host_embedding_bytes() const;                    ///< token_embd's bytes in mapped RAM (0: on the card)
     int verify_rows() const { return museglimmer::verify_rows(pack_, flags_, cut_.split()); }
     int window_rows() const { return std::max(verify_rows(), museglimmer::window_rows(sessions())); }
     /// [split] Where the layers run (split.hpp): one card unless gpu-mode split.
@@ -203,7 +203,7 @@ private:
     float* output_norm_ = nullptr;
     std::vector<RopeTab> rope_swa_;          ///< per card
     RopeTab rope_full_;
-    uint64_t weight_bytes_ = 0, host_embedding_bytes_ = 0;
+    uint64_t weight_bytes_ = 0;
     uint8_t *slab_at_ = nullptr, *slab_end_ = nullptr;   ///< the layer slab being filled
     std::vector<uint64_t> layer_bytes_;
     KvType kv_ = KvType::F16;

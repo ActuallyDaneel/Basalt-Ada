@@ -295,7 +295,6 @@ bool MuseGlimmerModel::mat(const std::string& name, int64_t rows, int64_t K, cor
         }
         pinned_.push_back(host);
         mapped_copies_.push_back({&m, host, t->bytes});
-        if (!pack_.geo.native) host_embedding_bytes_ += t->bytes;
     } else if (!(p = weight_buf(t->bytes))) {
         err = "out of device memory loading " + name;
         return false;
@@ -504,8 +503,8 @@ model::Result MuseGlimmerModel::plan(const model::LoadRequest& req, core::LoadPl
         const uint64_t need = shared_bytes(g, want, kv_, slots, draft, pack_.has_stq, false, rows) + (uint64_t) reserve.mib * kMiB +
                               vision_room(pack_, req.vision, draft, kv_ != KvType::F16 ? want : 0) + kSessionOwn +
                               conv_bytes(g, want, kv_, draft, rows);
-        uint64_t weights = card_weights(pack_, want, draft) + ablation_bytes;
-        if (place_embedding(pack_, free, need, platform::known_pinnable_memory(), weights)) mapped_.insert("token_embd.weight");
+        uint64_t weights = card_weights(pack_, want, draft);
+        if (place_embedding(pack_, free, need, platform::ram_budget(), weights)) mapped_.insert("token_embd.weight");
     }
     if (pack_.mx8 ? !mx8_mat("token_embd", Vr, E, reads, file, embd_, err) || !mx8_mat("output", Vr, E, reads, file, head_, err)
                   : !mat("token_embd", Vr, E, reads, file, embd_, err) || !mat("output", Vr, E, reads, file, head_, err))
@@ -683,9 +682,9 @@ model::Result MuseGlimmerModel::plan(const model::LoadRequest& req, core::LoadPl
                       (double) weight_bytes_ / (double) kGiB,
                       g.native ? "GGUF" : pack_.has_stq ? "STQ_PAIR1 + NVFP4" : pack_.mx8 ? "MXFP8" : "NVFP4 as the release stores them", (long long) ctx_,
                       (unsigned long long) n_sess, g.hierarchical ? "zha" : kv_name(kv_));
-    if (host_embedding_bytes_ > 0)
+    if (!g.native && host_embedding_bytes() > 0)
         basalt::log::info("basalt museglimmer", "token_embd: %.2f GiB in mapped page-locked RAM, not on the card; every layer and the head are on the card",
-                          (double) host_embedding_bytes_ / (double) kGiB);
+                          (double) host_embedding_bytes() / (double) kGiB);
     return {};
 }
 
@@ -945,12 +944,13 @@ void plan_memory(const model::MemoryAsk& ask, model::MemoryPlan& p) {
                               ? conversation_budget(shape_pack, want, kv, (int) n_sess, drafter, gran)
                               : kSessionOwn + conv_bytes(g, want, kv, drafter, rows);
     uint64_t need = shared + c.reserve + conv;
+    const uint64_t leaves = g.hierarchical ? 2ull * want * std::count(g.swa.begin(), g.swa.end(), false) * zha::row_bytes(false, g.n_kv) : 0;
     if (g.native)
         p.host.pinned = place_native(pack, c.free, need + slot_room(g, req.sessions, kv, drafter),
                                      mapped_budget(ask.host_available, req.resident_budget), c.weights, nullptr);
-    else
-        p.host.pinned = place_embedding(pack, c.free, need, ask.host_pinnable, c.weights);
-    if (g.hierarchical) p.host.pinned += 2ull * want * std::count(g.swa.begin(), g.swa.end(), false) * zha::row_bytes(false, g.n_kv);
+    else if (const uint64_t budget = platform::ram_budget(); budget > leaves)   // the start maps the leaves first
+        p.host.pinned = place_embedding(pack, c.free, need, budget - leaves, c.weights);
+    p.host.pinned += leaves;
     c.workspace = shared;
     c.kv_full = conv;
     for (int l = 0; l < g.n_layers; ++l)

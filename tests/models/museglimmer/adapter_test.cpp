@@ -87,16 +87,18 @@ int main(int argc, char** argv) {
         check(core::cuda_malloc_bytes(s[0]) < 5 * core::cuda_malloc_bytes(5 * MiB + 10), "a slab takes less than five allocations");
         const uint64_t all = 12000 * MiB, need = 2000 * MiB, margin = 128 * MiB;
         uint64_t w = all;
-        check(mg::place_embedding(p, all + need + margin, need, std::nullopt, w) == 0 && w == all, "a card with room keeps token_embd");
+        check(mg::place_embedding(p, all + need + margin, need, UINT64_MAX, w) == 0 && w == all, "a card with room keeps token_embd");
         check(mg::place_embedding(p, all + need + margin - 1, need, embd, w) == embd && w == all - core::cuda_malloc_bytes(embd),
               "a tight card maps token_embd when the RAM just holds it");
         w = all;
         check(mg::place_embedding(p, all, need, embd - 1, w) == 0 && w == all, "too little page-locked RAM keeps it on the card");
-        check(mg::place_embedding(p, 0, need, std::nullopt, w) == 0 && w == all, "an unknown card keeps it on the card");
+        check(mg::place_embedding(p, all, need, UINT64_MAX, w) == embd, "a tight card maps it when the OS gives no RAM reading");
+        w = all;
+        check(mg::place_embedding(p, 0, need, UINT64_MAX, w) == 0 && w == all, "an unknown card keeps it on the card");
         p.geo.native = true;
-        check(mg::layer_slabs(p).empty() && mg::place_embedding(p, all, need, std::nullopt, w) == 0, "a GGUF pack has its own placement");
+        check(mg::layer_slabs(p).empty() && mg::place_embedding(p, all, need, UINT64_MAX, w) == 0, "a GGUF pack has its own placement");
         p.geo.native = false, p.mx8 = true;
-        check(mg::layer_slabs(p).empty() && mg::place_embedding(p, all, need, std::nullopt, w) == 0, "an 8-bit pack is unchanged");
+        check(mg::layer_slabs(p).empty() && mg::place_embedding(p, all, need, UINT64_MAX, w) == 0, "an 8-bit pack is unchanged");
     }
     const char* env = std::getenv("BASALT_MUSEGLIMMER_PACK");
     const std::string pack = argc > 1 ? argv[1] : env ? env : "";

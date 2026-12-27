@@ -10,7 +10,6 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -66,7 +65,6 @@ struct MemoryAsk {
     const core::ModelFile* file = nullptr;
     std::vector<CardRoom> cards;
     uint64_t host_available = 0;   ///< RAM available now (platform::available_memory)
-    std::optional<uint64_t> host_pinnable;   ///< page-locked RAM available now (platform::known_pinnable_memory); nullopt: unknown
     std::string kv;
     int64_t context = 0;
     /// The planner's reads of the pack, shared by this ask's copies (the driver's alternatives).
