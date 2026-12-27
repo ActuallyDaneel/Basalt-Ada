@@ -85,6 +85,9 @@ int main(int argc, char** argv) {
         const std::vector<uint64_t> s = mg::layer_slabs(p);
         check(s.size() == 2 && s[0] == 5 * mg::slab_step(5 * MiB + 10) && s[1] == s[0], "a slab holds a layer's five STQ or NVFP4 matrices, no norm");
         check(core::cuda_malloc_bytes(s[0]) < 5 * core::cuda_malloc_bytes(5 * MiB + 10), "a slab takes less than five allocations");
+        add("blk.0.attn_extra.weight", 45, 5 * MiB);
+        check(mg::layer_slabs(p) == s, "a matrix the loader does not read takes no room in a slab");
+        p.tensors.erase("blk.0.attn_extra.weight");
         const uint64_t all = 12000 * MiB, need = 2000 * MiB, margin = 128 * MiB;
         uint64_t w = all;
         check(mg::place_embedding(p, all + need + margin, need, UINT64_MAX, w) == 0 && w == all, "a card with room keeps token_embd");

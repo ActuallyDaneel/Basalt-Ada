@@ -103,6 +103,8 @@ uint64_t place_native(const Pack& pack, uint64_t free, uint64_t need, uint64_t b
 /// token, so it costs next to nothing there.
 /// Returns its bytes and takes them from `weights`; 0 leaves it on the card.
 uint64_t place_embedding(const Pack& pack, uint64_t free, uint64_t need, uint64_t budget, uint64_t& weights);
+/// platform::ram_budget less `held` and, with --vision, the image encoder's page-locked weights: what a start still pins.
+uint64_t embedding_budget(const Pack& pack, bool vision, uint64_t held = 0);
 
 /// The dry run of a start (memory_plan.hpp), from the pack's tensor table.
 void plan_memory(const model::MemoryAsk& ask, model::MemoryPlan& p);

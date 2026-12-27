@@ -3,8 +3,10 @@
 #include "models/museglimmer/model.hpp"
 
 #include "models/museglimmer/drafter.hpp"
+#include "models/museglimmer/vision/encoder.hpp"
 
 #include "basalt/core/alloc_granule.hpp"
+#include "basalt/platform/memory.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -15,12 +17,16 @@ constexpr uint64_t kMiB = 1ull << 20;
 constexpr int kTypeBF16 = 30;
 constexpr int kTypeNvfp4Planes = 45;
 
-// The layer of a projection that goes in its layer's slab, or -1.
+// The layer of a projection that goes in its layer's slab, or -1: only the five the loader reads.
 int slab_layer(const std::string& name, const TensorRef& t, int n_layers) {
     int rate = 0;
-    if (!name.starts_with("blk.") || !name.ends_with(".weight") || (t.type != kTypeNvfp4Planes && !stq_pair_type(t.type, rate))) return -1;
+    if (!name.starts_with("blk.") || (t.type != kTypeNvfp4Planes && !stq_pair_type(t.type, rate))) return -1;
     const int l = std::atoi(name.c_str() + 4);
-    return l >= 0 && l < n_layers ? l : -1;
+    if (l < 0 || l >= n_layers) return -1;
+    const std::string b = "blk." + std::to_string(l) + ".";
+    for (const char* p : {"attn_qgkv", "attn_output", "ffn_gate", "ffn_up", "ffn_down"})
+        if (name == b + p + ".weight") return l;
+    return -1;
 }
 }  // namespace
 
@@ -60,6 +66,15 @@ uint64_t place_embedding(const Pack& pack, uint64_t free, uint64_t need, uint64_
     if (weights < on_card) return 0;
     weights -= on_card;
     return t->bytes;
+}
+
+uint64_t embedding_budget(const Pack& pack, bool vision, uint64_t held) {
+    vision::Geometry vg;
+    std::string err;
+    const core::Json* kv = vision ? pack.file.meta().get("gguf_kv") : nullptr;
+    if (kv && vision::read_geometry(*kv, pack.geo.n_embd, pack.geo.rms_eps, vg, err)) held += vision::host_bytes(vg);
+    const uint64_t budget = platform::ram_budget();
+    return budget - std::min(budget, held);
 }
 
 uint64_t card_weights(const Pack& pack, int64_t want, bool drafter) {

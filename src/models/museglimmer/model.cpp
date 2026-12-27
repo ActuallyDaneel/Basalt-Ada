@@ -504,7 +504,7 @@ model::Result MuseGlimmerModel::plan(const model::LoadRequest& req, core::LoadPl
                               vision_room(pack_, req.vision, draft, kv_ != KvType::F16 ? want : 0) + kSessionOwn +
                               conv_bytes(g, want, kv_, draft, rows);
         uint64_t weights = card_weights(pack_, want, draft);
-        if (place_embedding(pack_, free, need, platform::ram_budget(), weights)) mapped_.insert("token_embd.weight");
+        if (place_embedding(pack_, free, need, embedding_budget(pack_, req.vision), weights)) mapped_.insert("token_embd.weight");
     }
     if (pack_.mx8 ? !mx8_mat("token_embd", Vr, E, reads, file, embd_, err) || !mx8_mat("output", Vr, E, reads, file, head_, err)
                   : !mat("token_embd", Vr, E, reads, file, embd_, err) || !mat("output", Vr, E, reads, file, head_, err))
@@ -948,8 +948,8 @@ void plan_memory(const model::MemoryAsk& ask, model::MemoryPlan& p) {
     if (g.native)
         p.host.pinned = place_native(pack, c.free, need + slot_room(g, req.sessions, kv, drafter),
                                      mapped_budget(ask.host_available, req.resident_budget), c.weights, nullptr);
-    else if (const uint64_t budget = platform::ram_budget(); budget > leaves)   // the start maps the leaves first
-        p.host.pinned = place_embedding(pack, c.free, need, budget - leaves, c.weights);
+    else
+        p.host.pinned = place_embedding(pack, c.free, need, embedding_budget(pack, req.vision, leaves), c.weights);
     p.host.pinned += leaves;
     c.workspace = shared;
     c.kv_full = conv;
