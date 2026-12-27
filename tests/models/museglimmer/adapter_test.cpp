@@ -79,8 +79,8 @@ int main(int argc, char** argv) {
         constexpr uint64_t MiB = 1ull << 20, embd = 721 * MiB + 100;
         add("token_embd.weight", 45, embd);
         for (int l = 0; l < 2; ++l)   // layer 0 STQ_PAIR1, layer 1 NVFP4
-            for (const char* n : {"attn_qgkv", "attn_output", "ffn_gate", "ffn_up", "ffn_down"})
-                add("blk." + std::to_string(l) + "." + n + ".weight", l == 0 ? 195 : 45, 5 * MiB + 10);
+            for (const char* proj : {"attn_qgkv", "attn_output", "ffn_gate", "ffn_up", "ffn_down"})
+                add("blk." + std::to_string(l) + "." + proj + ".weight", l == 0 ? 195 : 45, 5 * MiB + 10);
         add("blk.0.attn_norm.weight", 30, 13312);
         const std::vector<uint64_t> s = mg::layer_slabs(p);
         check(s.size() == 2 && s[0] == 5 * mg::slab_step(5 * MiB + 10) && s[1] == s[0], "a slab holds a layer's five STQ or NVFP4 matrices, no norm");

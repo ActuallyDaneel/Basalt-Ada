@@ -327,7 +327,6 @@ bool ImageEncoder::stage(const Geometry& g, int fd, const TensorFind& find, std:
     auto m = std::make_unique<Impl>();
     m->g = g;
     const std::vector<Want> globals = lay_out(*m);
-    const Slices& ls = m->ls;
     m->host_bytes = vision::host_bytes(g);
     if (!cuda_ok(cudaHostAlloc((void**) &m->host, m->host_bytes, cudaHostAllocPortable), "pinning the encoder's weights", err))
         return false;
